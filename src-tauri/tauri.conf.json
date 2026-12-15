@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "VaultOffice",
+  "identifier": "org.vaultoffice.editor",
+  "version": "0.1.1",
+  "build": { "frontendDist": ["../assets/icon.png"] },
+  "app": { "windows": [], "security": { "capabilities": [] } },
+  "bundle": { "active": false, "icon": ["../assets/icon.ico", "../assets/icon.png", "../assets/icon.icns"] }
+}

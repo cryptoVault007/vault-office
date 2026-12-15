@@ -1,0 +1,26 @@
+VaultOffice
+
+Copyright (C) 2026 VaultOffice contributors
+SPDX-License-Identifier: AGPL-3.0-only
+
+VaultOffice 自有代码采用 GNU Affero General Public License 第 3 版（仅此版本）。
+在遵守该许可证的前提下，您可以使用、修改和再分发这些代码。项目不提供
+任何担保，包括对适销性或特定用途适用性的默示担保。完整条款见 LICENSE。
+
+本声明涵盖本仓库自有的 Tauri 和 Rust 实现、编辑器适配代码、构建脚本、
+测试、文档（包括 PROTOCOL.md）、protocol.cjs 和 examples/ 下的示例宿主。
+本仓库不包含 CryptoVault 主程序。源码获取方式见 SOURCE.md。
+
+本编辑器使用 Tauri 2 和操作系统 WebView。
+
+- Windows：系统安装的 Microsoft Edge WebView2 Evergreen 运行库。
+- macOS：系统 WKWebView。
+- Linux：系统 WebKitGTK 4.1。
+
+第三方材料保留各自的版权声明、许可证和适用的附加条款。
+
+- notices/docs/ 下的两份字体说明原样取自 ranuts/document 的 docs/ 目录。
+  https://github.com/ranuts/document/tree/f671d5a4409056db6bba1e93620d1cd9c0726181/docs
+- 单独获取的编辑内核包含 ONLYOFFICE 编辑器组件（Copyright Ascensio System SIA）。
+  内核、界面素材、字体及其他依赖的声明见内核中的 LICENSE、NOTICE 和各组件许可文件。
+- Rust 依赖的版本和许可见 THIRD-PARTY.md。Node.js 依赖的版本和许可见 package-lock.json。

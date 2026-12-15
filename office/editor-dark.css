@@ -1,0 +1,58 @@
+/* Match the desktop workspace (frontend/src/assets/global.less). The SDK
+   controls the document page separately from its surrounding canvas. */
+:root body.theme-type-dark {
+  --cv-bar: #38384a;
+  --cv-panel: #27272f;
+  --cv-sidebar: #22222a;
+  --cv-accent: #60a5fa;
+
+  --toolbar-header-document: var(--cv-bar);
+  --toolbar-header-spreadsheet: var(--cv-bar);
+  --toolbar-header-presentation: var(--cv-bar);
+  --toolbar-header-pdf: var(--cv-bar);
+  --background-toolbar: var(--cv-panel);
+  --background-toolbar-tab: var(--cv-panel);
+  --background-toolbar-additional: var(--cv-panel);
+  --background-pane: var(--cv-sidebar);
+  --background-statusbar: var(--cv-sidebar);
+  --background-normal: var(--cv-panel);
+  --background-fill-input: #2e2e35;
+  --background-contrast-popover: #34353c;
+  --highlight-header-button-hover: #444456;
+  --highlight-header-button-pressed: var(--cv-panel);
+  --highlight-button-hover: #3a3b43;
+  --highlight-button-pressed: #2f394b;
+  --highlight-button-pressed-hover: #394961;
+  --highlight-header-tab-underline-document: var(--cv-accent);
+  --highlight-header-tab-underline-spreadsheet: var(--cv-accent);
+  --highlight-header-tab-underline-presentation: var(--cv-accent);
+  --highlight-header-tab-underline-pdf: var(--cv-accent);
+  --border-toolbar: #3f3f46;
+  --border-divider: #3f3f46;
+  --border-regular-control: #52525b;
+  --border-control-focus: var(--cv-accent);
+  --border-fill-input-focused: var(--cv-accent);
+  --text-toolbar-header: #fafafa;
+  --text-normal: #d4d4d8;
+  --text-secondary: #a1a1aa;
+
+  --canvas-background: var(--cv-panel);
+  --canvas-ruler-background: var(--cv-panel);
+  --canvas-ruler-margins-background: #3a3a44;
+  --canvas-ruler-border: #52525b;
+  --canvas-ruler-mark: #a1a1aa;
+  --canvas-scroll-thumb: #52525b;
+  --canvas-scroll-thumb-hover: #71717a;
+}
+
+:root body.theme-type-dark .loadmask {
+  --sk-background-toolbar-header-word: var(--cv-bar);
+  --sk-background-toolbar-header-cell: var(--cv-bar);
+  --sk-background-toolbar-header-slide: var(--cv-bar);
+  --sk-background-toolbar-header-pdf: var(--cv-bar);
+  --sk-background-toolbar: var(--cv-bar);
+  --sk-background-toolbar-controls: var(--cv-panel);
+  --sk-background-toolbar-tab: #444456;
+  --sk-background-toolbar-button: #3a3a44;
+  --sk-canvas-background: var(--cv-panel);
+}

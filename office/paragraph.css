@@ -1,0 +1,60 @@
+/* Same ribbon group, native Paragraph window and editing controls. */
+.toolbar .group:has(> .paragraph-launcher) { position:relative; padding-inline-end:16px }
+.paragraph-launcher {
+  position:absolute; inset-inline-end:0; bottom:0; height:16px; width:16px;
+  color:var(--text-normal); border:0; border-radius:2px; background:transparent; cursor:pointer
+}
+.paragraph-launcher::before {
+  content:''; position:absolute; inset:3px 5px 5px 3px; border:solid currentColor; border-width:1px 0 0 1px
+}
+.paragraph-launcher::after { content:'↘'; position:absolute; inset:3px 1px 1px 2px; font:12px/11px sans-serif }
+.paragraph-launcher:hover { background:var(--highlight-button-hover) }
+.asc-window .info-box .toc-update { display:flex; align-items:center; gap:8px; padding:6px 0; cursor:pointer }
+.toc-update input { margin:0; accent-color:var(--highlight-button-pressed) }
+.asc-window.word-paragraph { width:min(504px,96vw)!important; max-width:96vw }
+.word-paragraph .body > .box { display:flex!important; flex-direction:column; width:100% }
+.asc-window.word-paragraph .box > .separator { display:none!important }
+.asc-window.word-paragraph .box > .menu-panel {
+  display:flex!important; width:100%!important; height:auto!important; padding:0 8px!important;
+  flex-direction:row; overflow-x:auto; flex-shrink:0; border-bottom:1px solid var(--border-divider)
+}
+.word-paragraph .menu-panel .btn-category {
+  width:auto!important; height:34px!important; padding:0 10px!important; white-space:nowrap; border-radius:0; text-align:center
+}
+.word-paragraph .menu-panel .btn-category.active { border-bottom:2px solid var(--highlight-button-pressed) }
+.asc-window.word-paragraph .box > .content-panel {
+  width:100%!important; flex:1; min-height:0; padding:10px 18px!important; overflow:auto
+}
+.word-paragraph #id-adv-paragraph-indents .inner-content { padding:0!important; width:100%!important }
+.word-paragraph-grid {
+  display:grid; grid-template-columns:max-content 1fr 1fr 1fr;
+  gap:7px 12px; align-items:center
+}
+.word-paragraph-grid > strong { grid-column:1/-1; display:flex; gap:8px; align-items:center; margin:3px 0 }
+.word-paragraph-grid > strong::after { content:''; flex:1; border-top:1px solid var(--border-divider) }
+.word-paragraph-grid > label { margin:0; font-weight:normal }
+.word-paragraph-grid > .paragraph-by-label { align-self:end }
+.word-paragraph-grid > label:nth-child(4) { grid-area:2/3 }
+.word-paragraph-grid > #paragraphadv-spin-outline-level { grid-area:2/4 }
+.word-paragraph-grid > [id^=paragraphadv-spin-], .word-paragraph-grid .combobox {
+  width:100%!important; min-width:0; margin:0!important
+}
+.word-paragraph-grid > #paragraphadv-checkbox-add-interval,
+.word-paragraph-grid > .paragraph-direction,
+.word-paragraph-grid > #paragraphadv-indent-preview { grid-column:1/-1 }
+.paragraph-direction { display:flex; align-items:center; gap:12px }
+.word-paragraph-grid > #paragraphadv-indent-preview {
+  color:var(--text-normal); background:var(--background-fill-input);
+  border:1px solid var(--border-regular-control); border-radius:3px;
+  height:84px!important; padding:8px 12px; font-size:11px; line-height:1.4; overflow:hidden
+}
+#paragraphadv-indent-preview::before, #paragraphadv-indent-preview::after {
+  content:''; display:block; width:76%; height:3px; opacity:.18; background:currentColor
+}
+#paragraphadv-indent-preview > div { max-height:3em; overflow:hidden; overflow-wrap:anywhere }
+@media (max-width:450px) {
+  .word-paragraph-grid { grid-template-columns:max-content 1fr }
+  .word-paragraph-grid > *:not(strong, #paragraphadv-checkbox-add-interval, .paragraph-direction, #paragraphadv-indent-preview) {
+    grid-area:auto!important
+  }
+}

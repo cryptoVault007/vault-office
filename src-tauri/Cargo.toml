@@ -1,0 +1,51 @@
+[package]
+name = "vault-office"
+version = "0.1.1"
+license = "AGPL-3.0-only"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "=2.8.0", features = [] }
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"
+
+[dependencies]
+tauri = { version = "=2.13.0", features = ["custom-protocol", "image-png"] }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+hex = "0.4"
+flate2 = "1"
+brotli-decompressor = "6.4"
+tempfile = "3"
+rfd = "0.15"
+arboard = { version = "3", features = ["wayland-data-control"] }
+percent-encoding = "2"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png"] }
+zip = { version = "4.6", default-features = false, features = ["deflate"] }
+tokio = { version = "1", features = ["sync", "time"] }
+encoding_rs = "0.8"
+quick-xml = "0.41"
+roxmltree = "=0.21.1"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_Globalization", "Win32_System_Com"] }
+webview2-com = "0.39"
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_SystemInformation", "Win32_System_RemoteDesktop", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Security_WinTrust", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.8.9"
+webkit2gtk = { version = "3.1", features = ["v2_40"] }
+zbus = "5"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+strip = true
+debug = false
+

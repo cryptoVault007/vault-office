@@ -1,0 +1,17 @@
+{
+  "name": "vault-office",
+  "productName": "VaultOffice",
+  "version": "0.1.1",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "scripts": {
+    "start": "node build.cjs start",
+    "build": "node build.cjs build"
+  },
+  "dependencies": {
+    "yauzl": "2.10.0"
+  },
+  "devDependencies": {
+    "@electron/asar": "3.4.1"
+  }
+}
