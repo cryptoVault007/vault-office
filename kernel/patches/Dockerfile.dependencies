@@ -24,14 +24,14 @@ RUN mkdir /artifacts openssl \
 FROM $TOOLCHAIN AS web
 SHELL ["/bin/bash", "-e", "-o", "pipefail", "-c"]
 COPY upstream/document.tar.gz upstream/sdkjs.tar.gz upstream/web-apps.tar.gz /archives/
-RUN mkdir -p /cache/{bin,npm,pnpm} /artifacts && cd / \
+RUN mkdir -p /cache/{npm,pnpm} /artifacts /src && cd /src \
  && for name in document sdkjs web-apps; do \
       mkdir "$name"; tar -xzf "/archives/$name.tar.gz" --strip-components=1 -C "$name"; done \
  && for name in sdkjs web-apps; do \
-      (cd "/$name/build" && npm ci --cache /cache/npm --ignore-scripts --no-audit --no-fund); done \
- && (cd /document && pnpm install --frozen-lockfile --ignore-scripts --store-dir /cache/pnpm) \
- && cp /usr/bin/{optipng,jpegtran,gifsicle} /cache/bin \
- && tar -C /cache --exclude=_logs --sort=name --mtime=@0 -czf /artifacts/js-cache.tar.gz npm pnpm bin
+      (cd "/src/$name/build" && npm ci --cache /cache/npm --ignore-scripts --no-audit --no-fund); done \
+ && (cd /src/document && XDG_CACHE_HOME=/cache/policy pnpm install --frozen-lockfile --ignore-scripts --store-dir /cache/pnpm) \
+ && test -s /cache/policy/pnpm/lockfile-verified.jsonl \
+ && tar -C /cache --exclude=_logs --sort=name --mtime=@0 -czf /artifacts/js-cache.tar.gz npm pnpm policy/pnpm/lockfile-verified.jsonl
 
 FROM scratch AS output
 COPY --from=dependencies /artifacts/ /

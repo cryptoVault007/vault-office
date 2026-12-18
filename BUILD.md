@@ -4,7 +4,13 @@
 
 当前仓库可结合外部开发内核构建独立编辑器。具体步骤见 [README](README.md#单独运行-vaultoffice) 和 [源码范围](SOURCE.md)。`node pack-source.js` 生成的未压缩 TAR 只包括本项目维护的文件，适合开发复核。
 
-已固定六份上游源码归档。在 Windows 上实测从源码生成了 Word、表格、演示的六个 SDK 脚本、网页 API 和四个编辑器的主脚本。Linux 离线构建工程尚待实机验证。工具镜像、递归依赖及离线编辑补丁仍缺，完整内核、PDF 权限和文档往返均未验收。预构建资源层与第三方发行版不能作为重建结果。
+已固定六份上游源码归档。Windows 上已核验转换器的 17 个依赖仓库、Boost 1.84.0 的 164 个子模块及三组 JavaScript 离线安装。Linux x64 工具镜像、正式 JS 缓存、完整离线补丁和输入锁尚未验证齐全。预构建资源层与第三方发行版不能作为重建结果。
+
+### 2026 年 12 月 18 日的离线源码比对
+
+[ranuts SDK](https://github.com/ranuts/sdkjs/tree/4581eff04dbd41a0e6a816bc5d900647cb2daae9) 和 [网页控制器](https://github.com/ranuts/web-apps/tree/e9457ac735ac57774e609cc1f32bc5f3c986c423) 提供部分离线改动。直接构建时 SDK 缺少 DocsCoApi 导出，网页未加载 x2t_helper。仅在隔离副本补上两处后，替换六个 SDK 脚本、网页 API 和四个编辑器主脚本，保留原有转换器及其他资源。Windows x64 上 DOCX、XLSX、PPTX 受管打开和普通模式编辑后回读通过。PDF 受管打开超时。控制器中的授权应答还需复核。上述候选不能作为正式 editor.patch。
+
+开发版转换器与 [OnlyofficePersonal 9.3.0.133](https://github.com/fernfei/OnlyofficePersonal/tree/7583158067fb0c9bdb312cbdc76d4f9fa32ef6c9) 所含 JS 和解压后 WASM 一致，与 [CryptPad 发行物](https://github.com/cryptpad/onlyoffice-x2t-wasm/releases/tag/v9.3.2%2B4) 不同。应取得实际版本的可修改源码和构建记录，或将完成全套重建及回归的版本作为新的交付基线。候选 core 源树内含 [GPC 的商业使用限制](https://github.com/cryptpad/onlyoffice-x2t-wasm/blob/17bd0351dd86be42e98382086938e18969a4e7ab/core/DesktopEditor/agg-2.4/gpc/copying.txt)，须核对使用及链接情况，不能仅凭检索二进制字符串作结论。
 
 ## Linux 内核准备与离线构建
 
@@ -27,7 +33,7 @@ tar -tzf kernel/dependencies/x2t-sources.tar.gz
 | --- | --- |
 | `kernel/dependencies/toolchain.lock.json` | [工具镜像](kernel/patches/Dockerfile.tools) 的本机内容 ID。提供 Qt 6、qmake、Emscripten 4.0.11、ICU 端口缓存、Node、npm、pnpm 11.4.0、Java 和 Python。跨机时使用准备命令输出的 docker save 指令，在离线机使用 docker load -i out/kernel/toolchain.tar。离线入口重新比对镜像 ID。 |
 | `kernel/dependencies/x2t-sources.tar.gz` | 根目录 `boost/` 放 Boost 1.84.0 含递归子模块，`openssl/` 放 OpenSSL_1_1_1f，`repos/` 放[固定的 17 个依赖仓库](kernel/dependencies/repos.lock)的浅克隆。离线脚本将上游 Git 请求改为从这些本地仓库读取。禁止预编译库及 WASM。 |
-| `kernel/dependencies/js-cache.tar.gz` | 以 Linux 目标环境从空缓存按 SDK 的 npm-shrinkwrap.json、网页的 package-lock.json 执行 npm ci --ignore-scripts，按页面的 pnpm-lock.yaml 执行 pnpm install --frozen-lockfile --ignore-scripts。归档根目录 `npm/` 放 npm 缓存，`pnpm/` 放 pnpm store，`bin/` 放核对过的 Linux 图像工具 optipng、jpegtran、gifsicle。 |
+| `kernel/dependencies/js-cache.tar.gz` | 在 Linux 目标环境从空缓存按 SDK 和网页锁文件执行 npm ci --ignore-scripts。页面使用 pnpm 11.4.0，准备和离线构建都在 `/src/document` 下按锁文件安装。归档仅含 `npm/`、`pnpm/` 和联网校验生成的原始 `policy/pnpm/lockfile-verified.jsonl`。若离线校验失败应重新联网准备，不能手写验证记录。编译时从工具镜像 `/usr/bin/` 取 optipng、jpegtran、gifsicle。检查缓存中是否有个人路径、预编译文件和未核实许可。 |
 | `kernel/patches/editor.patch` | 以 /src 下的 sdkjs、web-apps、document 和 x2t 为根的 Git 补丁。须实际复现并修复离线初始化、worker、权限和保存，保留 PDF 只读和禁止复制断言。 |
 | `kernel/dependencies/inputs.lock.json` | 补丁与依赖都已备齐并审查后运行 `node kernel/prepare.cjs --lock`，将上面四项完整仓库相对路径分别映射到 SHA-256 小写十六进制摘要。已有锁文件时拒绝覆盖。 |
 

@@ -41,7 +41,7 @@ grep -Fq 'getFormulasInfo' ../deploy/sdkjs/cell/sdk-all.js
 cd /src/web-apps/build
 npm ci --offline --cache /cache/npm --ignore-scripts --no-audit --no-fund
 for name in optipng jpegtran gifsicle; do
-  install -D -m 755 "/cache/bin/$name" "node_modules/$name-bin/vendor/$name"
+  install -D -m 755 "/usr/bin/$name" "node_modules/$name-bin/vendor/$name"
 done
 node node_modules/grunt/bin/grunt deploy-common-component \
   init-build-documenteditor deploy-app-main init-build-spreadsheeteditor deploy-app-main \
@@ -51,7 +51,7 @@ cd /src/document
 cp -R ../sdkjs/deploy/sdkjs/. public/sdkjs/
 cp -R ../web-apps/deploy/web-apps public/
 cp LICENSE NOTICE public/
-pnpm install --offline --store-dir /cache/pnpm --frozen-lockfile --ignore-scripts
+XDG_CACHE_HOME=/cache/policy pnpm install --offline --store-dir /cache/pnpm --frozen-lockfile --ignore-scripts
 pnpm -r run prepare
 node bin/prepare-docker-wasm.mjs public
 bash bin/build.sh

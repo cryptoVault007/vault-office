@@ -1,4 +1,5 @@
 /out/
+/kernel/dependencies/*.tar.gz
 /resources/office.asar
 /node_modules/
 !package-lock.json

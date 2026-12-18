@@ -34,6 +34,17 @@ test('offline build rejects missing or mismatched inputs and incomplete identiti
   }
 });
 
+test('offline image tools stay in the toolchain and out of the JS source cache', () => {
+  const read = name => fs.readFileSync(path.join(__dirname, 'patches', name), 'utf8');
+  const dependencies = read('Dockerfile.dependencies');
+  assert.match(dependencies, /js-cache\.tar\.gz npm pnpm policy\/pnpm\/lockfile-verified\.jsonl$/m);
+  assert.match(dependencies, /cd \/src\/document && XDG_CACHE_HOME=\/cache\/policy pnpm install/);
+  assert.match(read('compile.sh'), /XDG_CACHE_HOME=\/cache\/policy pnpm install --offline/);
+  assert.doesNotMatch(dependencies, /\/cache\/bin/);
+  assert.match(read('compile.sh'), /install -D -m 755 "\/usr\/bin\/\$name"/);
+  assert.match(read('Dockerfile.tools'), /optipng libjpeg-turbo-progs gifsicle/);
+});
+
 test('the offline SDK build preserves cross-bundle property names', () => {
   const script = fs.readFileSync(path.join(__dirname, 'patches/compile.sh'), 'utf8');
   assert.match(script, /^node node_modules\/grunt\/bin\/grunt --level=SIMPLE .*compile-word compile-cell compile-slide/m);
