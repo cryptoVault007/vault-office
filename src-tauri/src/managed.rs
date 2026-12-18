@@ -7,6 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager};
+use zeroize::Zeroizing;
 
 const CAPS: [&str; 9] = [
     "chunk",
@@ -146,6 +147,75 @@ pub async fn checked_export(
     Ok(bytes)
 }
 
+fn check_receipt(header: &Value, reply: &Value) -> Result<()> {
+    if reply["id"] == header["id"] && reply["document"] == header["document"] {
+        match reply["type"].as_str() {
+            Some("COMMITTED")
+                if reply["generation"] == header["generation"]
+                    && wire::id(&reply["version"]).is_ok() => return Ok(()),
+            Some("REJECTED") if wire::id(&reply["code"]).is_ok() => return Ok(()),
+            _ => {}
+        }
+    }
+    Err("保存回执不一致".into())
+}
+
+#[test]
+fn public_save_receipts_match_the_sent_request() {
+    let fixtures = wire::samples();
+    let sample = |name: &str| {
+        fixtures["valid"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == name)
+            .unwrap()["meta"]
+            .clone()
+    };
+    let save = sample("empty-save");
+    let committed = sample("committed");
+    let rejected = sample("rejected");
+    check_receipt(&save, &committed).unwrap();
+    check_receipt(&save, &rejected).unwrap();
+    for key in ["id", "document", "generation", "version"] {
+        let mut wrong = committed.clone();
+        wrong[key] = Value::Null;
+        assert!(check_receipt(&save, &wrong).is_err());
+    }
+    let mut ambiguous = rejected;
+    ambiguous["code"] = Value::Null;
+    assert!(check_receipt(&save, &ambiguous).is_err());
+}
+
+fn transmit(e: &Engine, doc: &Document, header: &Value, bytes: &[u8]) -> Result<()> {
+    e.doc(&doc.label)?;
+    e.send(header.clone())?;
+    let id = &header["id"];
+    for (i, chunk) in bytes.chunks(wire::CHUNK).enumerate() {
+        e.doc(&doc.label)?;
+        e.frame(&json!({"type":"CHUNK","id":id,"offset":i*wire::CHUNK}), chunk)?;
+    }
+    e.doc(&doc.label)?;
+    e.send(json!({"type":"END","id":id}))
+}
+
+pub fn pdf_result(e: &Engine, doc: &Document, bytes: Vec<u8>) -> Result<()> {
+    let bytes = Zeroizing::new(bytes);
+    if !e.managed || !doc.convert_pdf || !doc.readonly || bytes.len() as u64 > ui::memory_budget() {
+        return Err("PDF 转换请求无效或内存不足".into());
+    }
+    file::validate(&bytes, "result.pdf")?;
+    {
+        let mut state = doc.state.lock().unwrap();
+        if state.writing {
+            return Err("PDF 已提交".into());
+        }
+        state.writing = true;
+    }
+    let header = json!({"type":"PDF_RESULT","id":doc.id,"length":bytes.len(),"sha256":file::digest(&bytes)});
+    transmit(e, doc, &header, &bytes)
+}
+
 pub async fn save(
     app: &AppHandle,
     doc: &Arc<Document>,
@@ -174,39 +244,18 @@ pub async fn save(
         let id = format!("s{}", e.sequence.fetch_add(1, Ordering::SeqCst) + 1);
         let header = json!({"type":"SAVE","id":id,"document":doc.id,"base":base,"generation":generation,"length":bytes.len(),"sha256":file::digest(&bytes)});
         let receipt = e.wait(&doc.label, &id);
-        let transmit = || -> Result<()> {
-            e.doc(&doc.label)?;
-            e.send(header.clone())?;
-            for (i, chunk) in bytes.chunks(wire::CHUNK).enumerate() {
-                e.doc(&doc.label)?;
-                e.frame(
-                    &json!({"type":"CHUNK","id":id,"offset":i*wire::CHUNK}),
-                    chunk,
-                )?;
-            }
-            e.send(json!({"type":"END","id":id}))
-        };
         // One retry, with the identical payload and request id. Both attempts share a receipt.
         let commit: Result<Value> = async {
-            transmit()?;
+            transmit(&e, doc, &header, &bytes)?;
             let mut receipt = receipt;
             let answer = match tokio::time::timeout(Duration::from_secs(5), &mut receipt).await {
                 Ok(answer) => answer.map_err(|_| "保存已中断")?,
                 Err(_) => {
-                    transmit()?;
+                    transmit(&e, doc, &header, &bytes)?;
                     e.result(&doc.label, &id, receipt, 22).await?
                 }
             };
-            if answer["type"] == "REJECTED" {
-                return Ok(answer);
-            }
-            if answer["type"] != "COMMITTED"
-                || answer["generation"] != generation
-                || answer["document"] != doc.id
-                || wire::id(&answer["version"]).is_err()
-            {
-                return Err("保存回执不一致".into());
-            }
+            check_receipt(&header, &answer)?;
             Ok(answer)
         }
         .await;
@@ -446,7 +495,6 @@ pub async fn clipboard(app: &AppHandle, doc: &Document, data: &Value) -> Result<
         if until <= now() {
             return Ok(Value::Null);
         }
-        doc.state.lock().unwrap().local_copy = Some((source.clone(), until));
         let data = &data["data"];
         let text = data["text"].as_str().unwrap_or("");
         let internal = data["internal"].as_str().unwrap_or("");
@@ -462,7 +510,12 @@ pub async fn clipboard(app: &AppHandle, doc: &Document, data: &Value) -> Result<
         {
             return Ok(Value::Null);
         }
-        *e.clipboard.lock().unwrap() = Some(Clip {
+        let mut clipboard = e.clipboard.lock().unwrap();
+        if e.clip_epoch.load(Ordering::SeqCst) != epoch {
+            return Ok(Value::Null);
+        }
+        doc.state.lock().unwrap().local_copy = Some((source.clone(), until));
+        *clipboard = Some(Clip {
             source,
             until,
             data: json!({"text":text,"internal":internal}),
@@ -607,7 +660,7 @@ pub async fn close(
 struct Incoming {
     meta: Value,
     length: usize,
-    bytes: Vec<u8>,
+    bytes: Zeroizing<Vec<u8>>,
 }
 pub fn start(app: AppHandle) {
     let guard = app.clone();
@@ -650,6 +703,10 @@ fn listen(app: &AppHandle) -> Result<()> {
     }
     let mut caps = CAPS.to_vec();
     caps.push("host-icon");
+    let convert_pdf = hello["caps"].as_array().is_some_and(|s| s.contains(&json!("convert-pdf")));
+    if convert_pdf {
+        caps.push("convert-pdf");
+    }
     let kernel = crate::integrity::KERNEL.lock().unwrap().clone();
     e.send(json!({"type":"READY","version":2,"challenge":wire::id(&hello["challenge"])?,"pid":std::process::id(),"packaged":true,"caps":caps,"kernelSha256":kernel}))?;
     let mut incoming = HashMap::<String, Incoming>::new();
@@ -660,6 +717,9 @@ fn listen(app: &AppHandle) -> Result<()> {
     loop {
         let (m, body) = wire::receive(&mut input)?;
         let kind = wire::id(&m["type"])?;
+        if convert_pdf && !matches!(kind, "OPEN" | "CHUNK" | "END" | "PING" | "REVOKE" | "EXIT" | "APPEARANCE" | "HOST_ICON") {
+            return Err("转换会话不支持该操作".into());
+        }
         if std::env::var_os("VAULTOFFICE_TEST_TRACE").is_some() && !matches!(kind, "PING" | "CHUNK")
         {
             eprintln!("received {kind}");
@@ -708,6 +768,12 @@ fn listen(app: &AppHandle) -> Result<()> {
                 wire::id(&m["version"])?;
                 let name = m["fileName"].as_str().ok_or("文件名无效")?;
                 let ext = file::ext(name);
+                if (m["convertPdf"] == true) != convert_pdf
+                    || (convert_pdf && (m["readonly"] != true || !matches!(ext.as_str(), "docx" | "xlsx" | "pptx")
+                        || !incoming.is_empty() || !e.documents().is_empty()))
+                {
+                    return Err("PDF 转换请求无效".into());
+                }
                 let length = m["length"]
                     .as_u64()
                     .and_then(|n| usize::try_from(n).ok())
@@ -740,7 +806,7 @@ fn listen(app: &AppHandle) -> Result<()> {
                     Incoming {
                         meta: m,
                         length,
-                        bytes: Vec::new(),
+                        bytes: Zeroizing::new(Vec::new()),
                     },
                 );
             }
@@ -776,7 +842,8 @@ fn listen(app: &AppHandle) -> Result<()> {
                 if file::ext(name) == "pdf" {
                     i.meta["readonly"] = json!(true);
                 }
-                let d = Arc::new(Document::new(&i.meta, Arc::new(i.bytes), None, None));
+                let bytes = std::mem::take(&mut *i.bytes);
+                let d = Arc::new(Document::new(&i.meta, Arc::new(bytes), None, None));
                 e.docs.lock().unwrap().insert(d.label.clone(), d.clone());
                 let app = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {

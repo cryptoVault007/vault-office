@@ -144,26 +144,25 @@ fn known_root(id: u32) -> Option<PathBuf> {
 
 #[cfg(windows)]
 fn installed_webview2(minimum: [u32; 4]) -> Option<PathBuf> {
-    use windows_sys::Win32::UI::Shell::{CSIDL_LOCAL_APPDATA, CSIDL_PROGRAM_FILESX86};
+    use windows_sys::Win32::UI::Shell::CSIDL_PROGRAM_FILESX86;
     use webview2_com::{CoTaskMemPWSTR, take_pwstr, Microsoft::Web::WebView2::Win32::GetAvailableCoreWebView2BrowserVersionString};
-    for root in [CSIDL_PROGRAM_FILESX86, CSIDL_LOCAL_APPDATA].into_iter().filter_map(known_root) {
-        let app = root.join(r"Microsoft\EdgeWebView\Application");
-        let Ok(entries) = app.read_dir() else { continue };
-        let mut versions: Vec<_> = entries.flatten().filter_map(|entry| {
-            let v = version(entry.file_name().to_str()?)?;
-            (v >= minimum).then_some((v, entry.path()))
-        }).collect();
-        versions.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-        for (v, folder) in versions {
-            let exe = folder.join("msedgewebview2.exe");
-            if !plain_path(&root, &exe) || !microsoft_signed(&exe) { continue; }
-            let Some(text) = folder.to_str() else { continue };
-            let input = CoTaskMemPWSTR::from(text);
-            let mut actual = Default::default();
-            if unsafe { GetAvailableCoreWebView2BrowserVersionString(*input.as_ref().as_pcwstr(), &mut actual) }.is_ok()
-                && version(&take_pwstr(actual)) == Some(v) {
-                return Some(folder);
-            }
+    let root = known_root(CSIDL_PROGRAM_FILESX86)?;
+    let app = root.join(r"Microsoft\EdgeWebView\Application");
+    let entries = app.read_dir().ok()?;
+    let mut versions: Vec<_> = entries.flatten().filter_map(|entry| {
+        let v = version(entry.file_name().to_str()?)?;
+        (v >= minimum).then_some((v, entry.path()))
+    }).collect();
+    versions.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    for (v, folder) in versions {
+        let exe = folder.join("msedgewebview2.exe");
+        if !plain_path(&root, &exe) || !microsoft_signed(&exe) { continue; }
+        let Some(text) = folder.to_str() else { continue };
+        let input = CoTaskMemPWSTR::from(text);
+        let mut actual = Default::default();
+        if unsafe { GetAvailableCoreWebView2BrowserVersionString(*input.as_ref().as_pcwstr(), &mut actual) }.is_ok()
+            && version(&take_pwstr(actual)) == Some(v) {
+            return Some(folder);
         }
     }
     None

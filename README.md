@@ -35,7 +35,7 @@ CSV 保存为单张工作表的文本数据，保留打开时识别的编码、B
 
 ### 回归检查
 
-在项目根目录运行 `node --test "office/*.test.cjs"` 和 `cargo test --locked --manifest-path src-tauri/Cargo.toml`。若内核在构建目录，将 `VAULTOFFICE_QA_RUNTIME` 指向包含 `resources/office.asar` 的目录。没有内核时，依赖内核的测试会跳过。旧格式样本测试另需同级桌面仓库的 `public/templates`。
+在项目根目录运行 `node --test "office/*.test.cjs" "examples/*.test.cjs"` 和 `cargo test --locked --manifest-path src-tauri/Cargo.toml`。若内核在构建目录，将 `VAULTOFFICE_QA_RUNTIME` 指向包含 `resources/office.asar` 的目录。没有内核时，依赖内核的测试会跳过。旧格式样本测试另需同级桌面仓库的 `public/templates`。
 
 在 Windows、macOS、Linux 分别用实际窗口复核。新建文档输入中文，设首行 2 字符，将 12 磅改为 18 磅，保存重开应仍为 2 字符。修改标题后分别验证仅更新页码、更新整个目录和锁定目录。再核对工作簿的重算、演示文稿的放映顺序，以及本地文件的异常退出恢复。容器和只读窗口不应开放本地写入功能。
 
@@ -108,9 +108,9 @@ npm run build -- ./resources/office.asar x64
 
 在主仓库执行 npm run build-w:dev、npm run build-m:dev、npm run build-m-arm64:dev、npm run build-l:dev 或 npm run build-l-arm64:dev。正式构建使用相应的正式 profile 和签名身份。主程序与独立编辑器一同升级和回退，每次传出容器字节之前均验证安装组件。各平台按运行清单收录文件。Office 的字体和编辑脚本按资源无损压缩，在内存中按需读取。macOS 将已签名的编辑器放入主程序 Contents/Helpers/VaultOffice.app 后签名外层。Linux DEB 声明 WebKitGTK 4.1 运行时。
 
-Windows 安装包复用已安装的 WebView2 Evergreen。缺少运行时时，随包的微软签名引导程序联网安装与系统匹配的版本。部署到干净的离线机器时，在联网构建机运行 `powershell -File cmd/prepare-office-webview2.ps1 -Arch ia32 -Offline`，从 `out/webview2-offline` 取目标 Windows 系统架构对应的微软离线安装器。在目标机先运行它（可加 `/silent /install`），再运行同一份精简安装包。64 位 Windows 使用 x64 运行时，包括安装 ia32 版 CryptoVault 时。[微软 WebView2 分发说明](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
+Windows 受管模式仅接受全机安装的 WebView2 Evergreen。缺少运行时时，随包的微软签名引导程序联网安装与系统匹配的版本。部署到干净的离线机器时，在联网构建机运行 `powershell -File cmd/prepare-office-webview2.ps1 -Arch ia32 -Offline`，从 `out/webview2-offline` 取目标 Windows 系统架构对应的微软离线安装器。在目标机先运行它（可加 `/silent /install`），再运行同一份精简安装包。64 位 Windows 使用 x64 运行时，包括安装 ia32 版 CryptoVault 时。[微软 WebView2 分发说明](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
 
-Windows 双架构构建会把独立编辑器 ZIP 放在对应的主程序安装包旁。单独导出时使用 `npm run pack:office:zip -- <已构建的组合包 resources 目录> <输出.zip>`。ZIP 从已经验签的安装布局收录编辑器、内核、组件清单和对应的源码及许可材料。
+Windows 的 x64 和 ia32 安装包已包含 VaultOffice。官网的源码入口指向 [VaultOffice GitHub 仓库](https://github.com/cryptoVault007/vault-office)。发布人员在该仓库提供与随包版本对应的完整源码，核对步骤见 [SOURCE.md](SOURCE.md)。桌面端发布流程无需另行导出或上传编辑器 ZIP。
 
 ## 原机验收
 

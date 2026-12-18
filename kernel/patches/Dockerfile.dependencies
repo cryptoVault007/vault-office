@@ -1,0 +1,38 @@
+ARG TOOLCHAIN
+FROM $TOOLCHAIN AS dependencies
+SHELL ["/bin/bash", "-e", "-o", "pipefail", "-c"]
+WORKDIR /deps
+COPY dependencies/repos.lock /repos.lock
+RUN while read -r repo commit tag; do \
+      dir="/deps/repos/$repo"; \
+      git init --bare -q --initial-branch=source "$dir"; \
+      git -C "$dir" fetch --depth=1 --no-tags "https://$repo" "$commit"; \
+      test "$(git -C "$dir" rev-parse FETCH_HEAD)" = "$commit"; \
+      git -C "$dir" update-ref refs/heads/source "$commit"; \
+      if [ -n "$tag" ]; then git -C "$dir" update-ref "refs/tags/$tag" "$commit"; fi; \
+    done < /repos.lock
+RUN git clone --depth=1 --branch boost-1.84.0 https://github.com/boostorg/boost.git boost \
+ && test "$(git -C boost rev-parse HEAD)" = ad09f667e61e18f5c31590941e748ac38e5a81bf \
+ && git -C boost submodule update --init --recursive --depth 1 --jobs 4 \
+ && git -C boost submodule status --recursive > boost-revisions.txt \
+ && ! grep -Eq '^[-+U]' boost-revisions.txt
+RUN mkdir /artifacts openssl \
+ && git -C repos/github.com/openssl/openssl.git archive HEAD | tar -x -C openssl \
+ && tar --exclude=.git --exclude='*.a' --exclude='*.o' --exclude='*.wasm' \
+    --sort=name --mtime=@0 -czf /artifacts/x2t-sources.tar.gz boost boost-revisions.txt openssl repos
+
+FROM $TOOLCHAIN AS web
+SHELL ["/bin/bash", "-e", "-o", "pipefail", "-c"]
+COPY upstream/document.tar.gz upstream/sdkjs.tar.gz upstream/web-apps.tar.gz /archives/
+RUN mkdir -p /cache/{bin,npm,pnpm} /artifacts && cd / \
+ && for name in document sdkjs web-apps; do \
+      mkdir "$name"; tar -xzf "/archives/$name.tar.gz" --strip-components=1 -C "$name"; done \
+ && for name in sdkjs web-apps; do \
+      (cd "/$name/build" && npm ci --cache /cache/npm --ignore-scripts --no-audit --no-fund); done \
+ && (cd /document && pnpm install --frozen-lockfile --ignore-scripts --store-dir /cache/pnpm) \
+ && cp /usr/bin/{optipng,jpegtran,gifsicle} /cache/bin \
+ && tar -C /cache --exclude=_logs --sort=name --mtime=@0 -czf /artifacts/js-cache.tar.gz npm pnpm bin
+
+FROM scratch AS output
+COPY --from=dependencies /artifacts/ /
+COPY --from=web /artifacts/ /

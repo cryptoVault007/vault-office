@@ -1,0 +1,15 @@
+ARG UBUNTU
+ARG NODE
+FROM $NODE AS node
+FROM $UBUNTU AS tools
+SHELL ["/bin/bash", "-e", "-o", "pipefail", "-c"]
+COPY --from=node /usr/local/ /usr/local/
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    autoconf automake brotli build-essential ca-certificates cmake curl git lbzip2 libtool make \
+    pkg-config python-is-python3 qt6-base-dev qtchooser wget xz-utils zip unzip openjdk-17-jre-headless \
+    optipng libjpeg-turbo-progs gifsicle && qtchooser -install qt6 "$(command -v qmake6)" \
+ && npm install -g pnpm@11.4.0 --no-audit --no-fund && pnpm --version
+COPY upstream/emsdk.tar.gz /tmp/
+RUN mkdir /emsdk && tar -xzf /tmp/emsdk.tar.gz --strip-components=1 -C /emsdk \
+ && cd /emsdk && ./emsdk install 4.0.11 && ./emsdk activate 4.0.11 \
+ && . /emsdk/emsdk_env.sh && embuilder build icu && emcc --version

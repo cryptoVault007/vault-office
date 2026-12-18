@@ -16,6 +16,7 @@ use std::{
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tokio::sync::oneshot;
 use uuid::Uuid;
+use zeroize::Zeroize;
 
 pub type Result<T> = std::result::Result<T, String>;
 pub fn uid() -> String {
@@ -37,6 +38,7 @@ pub struct Document {
     pub name: String,
     pub csv_encoding: Option<CsvEncoding>,
     pub readonly: bool,
+    pub convert_pdf: bool,
     pub watermark: Value,
     pub local: Option<Mutex<Local>>,
     pub validator: Option<String>,
@@ -81,6 +83,7 @@ impl Document {
             csv_encoding: (validator.is_none() && file::ext(name) == "csv")
                 .then(|| CsvEncoding::detect(&data)),
             readonly: meta["readonly"] == true || validator.is_some(),
+            convert_pdf: local.is_none() && validator.is_none() && meta["convertPdf"] == true,
             watermark: meta["watermark"].clone(),
             local: local.map(Mutex::new),
             validator,
@@ -149,6 +152,9 @@ impl Engine {
         }
     }
     pub fn doc(&self, label: &str) -> Result<Arc<Document>> {
+        if self.ended.load(Ordering::Acquire) {
+            return Err("会话已结束".into());
+        }
         self.docs
             .lock()
             .unwrap()
@@ -215,7 +221,13 @@ impl Engine {
     }
     pub fn clear_clip(&self) {
         self.clip_epoch.fetch_add(1, Ordering::SeqCst);
-        self.clipboard.lock().unwrap().take();
+        if let Some(mut clip) = self.clipboard.lock().unwrap().take() {
+            for key in ["text", "internal"] {
+                if let Value::String(text) = &mut clip.data[key] {
+                    text.zeroize();
+                }
+            }
+        }
         for doc in self.documents() {
             doc.state.lock().unwrap().local_copy = None;
         }
@@ -232,6 +244,12 @@ impl Engine {
         };
         for d in children {
             self.forget(app, &d);
+        }
+        if self.managed {
+            let mut data = doc.data.lock().unwrap();
+            if let Some(bytes) = Arc::get_mut(&mut data) {
+                bytes.zeroize();
+            }
         }
         self.idle_validator
             .lock()

@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { Readable } = require('node:stream');
 const { finished } = require('node:stream/promises');
 const { brotliCompress, brotliDecompressSync, constants } = require('node:zlib');
@@ -22,6 +23,7 @@ const websiteOnly = name => siteFiles.has(name) || name.startsWith('social/') ||
 const suffix = '.vault-br', maxBytes = 64 * 1024 ** 2;
 
 function openKernel(file) {
+  asar.uncache(file);
   const entries = new Map();
   for (const entry of asar.listPackage(file)) {
     const physical = entry.slice(1).split(path.sep).join('/');
@@ -44,6 +46,11 @@ function openKernel(file) {
     return plain;
   }
   return { entries, read };
+}
+
+function resourceManifest({ entries, read }) {
+  return Object.fromEntries([...entries.keys()].sort().map(name =>
+    [name, createHash('sha256').update(read(name)).digest('hex')]));
 }
 
 function extractKernel(file, dir) {
@@ -84,4 +91,4 @@ async function compactKernel(source, destination) {
   await finished(await asar.createPackageFromStreams(destination, files));
 }
 
-module.exports = { compactKernel, openKernel, extractKernel, websiteOnly };
+module.exports = { compactKernel, openKernel, extractKernel, websiteOnly, resourceManifest };

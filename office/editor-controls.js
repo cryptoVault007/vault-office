@@ -8,6 +8,7 @@
   const localFile = document.currentScript.dataset.mode === 'normal';
   const nativePdfPrint = localFile && document.currentScript.dataset.pdfPrint !== undefined;
   const isEmbed = location.pathname === '/editor';
+  let pdfAllowed = readonly && !localFile && document.currentScript.dataset.convertPdf === 'true';
   // The WASM loader can fail before the SDK has registered its error handler.
   window.addEventListener('unhandledrejection', event => {
     const message = event.reason?.message;
@@ -332,6 +333,45 @@
     });
   }
 
+  // Feed the SDK's page drawing commands to x2t. The offline converter cannot
+  // turn an OOXML ZIP directly into a PDF. Keep download and print disabled.
+  async function renderPdf(id) {
+    try {
+      const frame = window.frames.frameEditor;
+      const { Asc, AscCommon } = frame, api = Asc.editor;
+      const word = documentType === 'DOCX';
+      const drawing = api.WordControl?.m_oDrawingDocument;
+      const deadline = Date.now() + 85000;
+      while (!api.isLoadFullApi || !api.isDocumentLoadComplete || api.isLongAction() ||
+          (word && (drawing.m_bIsDocumentCalculating || !drawing.m_lPagesCount ||
+            drawing.m_lCountCalculatePages < drawing.m_lPagesCount))) {
+        if (Date.now() >= deadline) throw Error('文档排版超时');
+        await new Promise(resolve => setTimeout(resolve, 75));
+      }
+      let binary;
+      if (documentType === 'XLSX') {
+        const options = new Asc.asc_CAdjustPrint();
+        options.asc_setPrintType(Asc.c_oAscPrintType.EntireWorkbook);
+        const wb = api.wb;
+        wb._executeWithoutZoom(() => {
+          wb.printPreviewState.advancedOptions = options;
+          const pages = wb.calcPagesPrint(options);
+          if (pages.arrPages.length >= frame.AscCommonExcel.c_kMaxPrintPages) throw Error('超出工作簿打印页数限制');
+          binary = wb.printSheets(pages, null, options).DocumentRenderer.Memory.GetData();
+        });
+      } else {
+        binary = drawing.ToRendererPart(true, word && api.asc_isFinalizedVersion());
+      }
+      const { binary: bytes } = await AscCommon.x2t.convertFromBin({
+        binary, fileName: 'document', fileExt: 'bin', targetExt: 'pdf', medias: AscCommon.g_oDocumentUrls.urls
+      });
+      const buffer = bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
+      window.parent.postMessage({ type:'vault:pdf', id, payload:{buffer} }, hostOrigin, [buffer]);
+    } catch {
+      window.parent.postMessage({ type:'document:error', id, payload:{message:'PDF 转换失败'} }, hostOrigin);
+    }
+  }
+
   window.addEventListener('message', event => {
     if (event.data?.__bridge === '__ranuts_bridge__') {
       event.stopImmediatePropagation();
@@ -339,6 +379,11 @@
     }
     const type = event.data?.type;
     if (isEmbed && event.source === window.parent && event.origin === hostOrigin) {
+      if (type === 'vault:convert-pdf' && pdfAllowed && ['DOCX', 'XLSX', 'PPTX'].includes(documentType)) {
+        pdfAllowed = false;
+        void renderPdf(event.data.id);
+        return;
+      }
       if (type === 'document:open-buffer') {
         csv = /\.csv$/i.test(event.data.payload?.fileName || '');
         properties = event.data.payload?.properties;

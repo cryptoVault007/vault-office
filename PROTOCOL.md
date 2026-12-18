@@ -1,10 +1,10 @@
 # VaultOffice 受管协议 v2
 
-受管宿主为一次授权周期启动独立的 `VaultOffice.exe --managed`，使用子进程专属的二进制标准输入和标准输出。一个编辑器进程可包含多个独立沙箱窗口。通道内只传文档字节、不透明身份与版本、显示策略、保存和生命周期消息。宿主管理授权、源文件身份、持久化与软件身份校验。[独立编辑器实现](src-tauri/src/managed.rs) · [帧编解码](protocol.cjs)
+受管宿主为一次授权周期启动独立的 `VaultOffice.exe --managed`，使用子进程专属的二进制标准输入和标准输出。一个编辑器进程可包含多个独立沙箱窗口。通道内只传文档字节、不透明身份与版本、显示策略、保存和生命周期消息。宿主管理授权、源文件身份、持久化与软件身份校验。编辑器运行 [Rust 状态机](src-tauri/src/managed.rs)和 [Rust 帧编解码](src-tauri/src/wire.rs)。[JavaScript 通信模块](protocol.cjs)仅供公开示例宿主和测试使用，随源码归档交付。
 
 ## 运行独立示例
 
-根据本包 README 构建自己的本地运行目录，在本包根目录执行以下命令，把参数替换为构建输出的可执行文件。样本固定为随示例提供的合成 DOCX。宿主在系统临时目录新建副本，打开前打印副本位置。可在窗口里修改第一段、按 Ctrl+S、关闭窗口，再用普通模式打开打印出的副本核对。Ctrl+C 会撤销本次文档访问。示例代码与样本均在打包文件清单之外。[示例宿主](examples/managed-host.cjs) · [固定合成样本](examples/sample.docx) · [独立构建](README.md)
+根据本包 README 构建自己的本地运行目录，在本包根目录执行以下命令，把参数替换为构建输出的可执行文件。样本固定为随示例提供的合成 DOCX。宿主在系统临时目录新建副本，打开前打印副本位置。可在窗口里修改第一段、按 Ctrl+S、关闭窗口，再用普通模式打开打印出的副本核对。Ctrl+C 会撤销本次文档访问。示例代码与样本均不进入运行目录。[示例宿主](examples/managed-host.cjs) · [固定合成样本](examples/sample.docx) · [独立构建](README.md)
 
 ```powershell
 node examples/managed-host.cjs ".\out\VaultOffice-x64-示例目录\VaultOffice.exe"
@@ -12,7 +12,7 @@ node examples/managed-host.cjs ".\out\VaultOffice-x64-示例目录\VaultOffice.e
 
 示例只向开发者明确选择的本地构建发送合成文档。接入真实文档的宿主在传出首字节前须核对已批准的安装身份、可执行文件、加载依赖和资源清单，并将受管进程实例及通道绑定到当前授权周期；`READY.packaged`、PID 与 challenge 回显本身只说明本次启动与握手结果。
 
-Windows 受管模式依赖系统安装的 WebView2 Evergreen。运行库由系统维护，包内 `component.json` 只记录最低版本。编辑器从全机或当前用户的系统安装位置选择运行库，离线核验微软签名和加载器返回的版本，再将运行库目录固定到当前进程。检测到针对本应用的用户级或计算机级覆盖策略时拒绝打开。当前用户安装目录仍受同一用户权限影响。运行库缺失或不符合要求时，打开流程不下载运行库。
+Windows 受管模式依赖系统安装的 WebView2 Evergreen。运行库由系统维护，包内 `component.json` 只记录最低版本。编辑器从全机安装目录选择运行库，离线核验微软签名和加载器返回的版本，再将运行库目录固定到当前进程。检测到针对本应用的用户级或计算机级覆盖策略时拒绝打开。不使用当前用户目录下的运行库。运行库缺失或不符合要求时，打开流程不下载运行库。
 
 ## 帧与传输
 
@@ -22,14 +22,17 @@ Windows 受管模式依赖系统安装的 WebView2 Evergreen。运行库由系�
 
 ## 消息
 
+每帧的 JSON 对象必须带字符串字段 `type`。下表列出各方向的字段，问号表示可选。数值长度、偏移量和代次使用非负安全整数，保存代次必须大于上次持久化的代次。接收端拒绝非法 UTF-8、超长、截断、无归属或越界分块。格式错误时终止连接，不能跳过若干字节后重新猜测帧边界。
+
 | 消息与方向 | 用途和确认 |
 | --- | --- |
 | 宿主 `PROFILE{path,digests}` → 随后 `HELLO{version:2,challenge,caps}` → 编辑器 `READY{version,challenge,pid,packaged,caps,kernelSha256}` | 临时目录在 `HELLO` 之前经管道交付，须与进程工作目录一致。命令行只保留 `--managed`。`digests` 的 `exe`、`kernel`、`component` 分别为宿主已核验的程序、内核和组件描述文件的 SHA-256 小写十六进制摘要。编辑器从锁定的文件句柄复核这三项。宿主校验协议、challenge、子进程 PID、打包标志、所需能力和 `READY.kernelSha256`。v2 必选能力为 `chunk`、`save`、`readonly-pdf`、`freeze`、`focus`、`revoke`、`activity`、`private-clipboard`、`save-receipts`。编辑器先核对宿主的 `save-receipts` 能力，双方握手成功后才传输文档。 |
 | 编辑器 `BOOT_FAILED{code}` | 握手前失败时返回 `COMPONENT_INTEGRITY`、`WEBVIEW2_RUNTIME` 或 `WEBVIEW2_OVERRIDE`，宿主显示对应修复提示并终止本次打开，不发送文档。 |
 | 宿主 `OPEN{id,version,fileName,readonly,watermark?,length}` 和内容 → 编辑器 `OPENED{id,readonly}` 或 `OPEN_FAILED{id,code,message?}` | `fileName` 仅显示名，支持 DOCX、XLSX、PPTX、CSV、PDF。可选水印仅有 `user` 和 `device` 显示文字。CSV 遵循宿主只读标记，PDF 永久只读。成功回执等待内核内容就绪并应用保护，PDF 另检查已解析页数和实际画布绘制。文档校验失败时，`INVALID_DOCUMENT` 可附带具体原因。 |
+| 宿主 `OPEN{id,version,fileName,readonly:true,convertPdf:true,length}` 和内容 → 编辑器 `PDF_RESULT{id,length,sha256}` 和内容或 `OPEN_FAILED{id,code}` | 可选能力 `convert-pdf` 仅用于单独的一次性连接。双方协商后才发送 DOCX、XLSX 或 PPTX。编辑器隐藏窗口排版，使用同一请求 id 返回 PDF 的小写十六进制 SHA-256 和连续的 `CHUNK`、`END` 帧。此模式不发 `OPENED` 或 `SAVE`，不允许聚焦、打印、剪贴板及另存为。宿主校验结果，结束或取消时发送 `REVOKE`。 |
 | 宿主 `FOCUS{id}` / `FOCUS_QUERY{id}` → 编辑器 `FOCUS_STATE{id,focused}` | 恢复并聚焦原有窗口，或查询当前焦点。窗口获得焦点时向宿主校验当前文档的读取授权。 |
 | 编辑器 `STATE{document,dirty,saving,focused,generation}`、`ACTIVITY{document}` | STATE 描述窗口状态；ACTIVITY 只在获准的前台可操作窗口收到输入时发送，每秒至多一次。不发送键值、选区或鼠标坐标。 |
-| 编辑器 `SAVE{id,document,base,generation,length}` 和内容 → 宿主 `COMMITTED{id,document,version,generation}` 或 `REJECTED{id,document,code}` | 宿主绑定当前文档、基版和本次导出代次，在最终写入准入前复核授权和文件身份。只有成功持久化后才确认新版本。失败保留已授权窗口的未保存状态。若传输结果未知，禁止静默重试覆盖。 |
+| 编辑器 `SAVE{id,document,base,generation,length,sha256}` 和内容 → 宿主 `COMMITTED{id,document,version,generation}` 或 `REJECTED{id,document,code}` | 宿主绑定当前文档、基版和本次导出代次，在最终写入准入前复核授权和文件身份。只有成功持久化后才确认新版本。失败保留已授权窗口的未保存状态。若传输结果未知，禁止静默重试覆盖。 |
 | 宿主 `FLUSH{id,document,freeze}` → 编辑器 `FLUSHED{id,document,version,generation,dirty,ok,code?}` | 相同文档串行处理。`freeze:true` 先停输入、等待在途保存并核验剩余修改；`freeze:false` 用于预保存。宿主只接受匹配本请求、文档、最新持久化代次和版本的 clean 回执。 |
 | 宿主 `PREPARE_CLOSE{id,document?,intent}` → 编辑器 `CLOSED{document,id?,reason}`、`PREPARED{id}` 或 `CANCEL{id}` | `intent:'close'` 对修改中的窗口提供保存、放弃、取消。正常关窗的 reason 为 closed，访问被撤销为 revoked，已打开的渲染器或内核异常为 interrupted。可写文档意外中断后，宿主保留未确认状态，重新打开核对后才允许更新。缺少正常关闭证据时按中断处理。`intent:'update'` 冻结并等待保存，成功则保留原窗。宿主发 `RESUME{}` 解除显式冻结。 |
 | 编辑器 `CHECK_ACCESS{id,document,operation,source?}` → 宿主 `ACCESS_RESULT{id,allowed,source?,until?}` | `focus` 检查读取权限。剪贴板 `write` 为一次复制分配来源引用和到期时间（Unix 毫秒）；`peek/read/local` 带引用复核来源和目标访问。用户主动从外部粘贴使用 `external`，只检查可编辑目标。文本、图片和 SDK 内部剪贴板数据留在编辑器。 |
@@ -37,6 +40,20 @@ Windows 受管模式依赖系统安装的 WebView2 Evergreen。运行库由系�
 | 宿主 `HOST_ICON{}` 和 PNG 字节 | 双方声明可选能力 `host-icon` 后，宿主可在首次 `OPEN` 前发送一次图标。图像须为边长不超过 1024 像素的正方形 PNG，单帧上限 256 KiB。本次连接的文档窗口使用该图标，未提供时使用编辑器自带图标。 |
 | 宿主 `PING{}` → 编辑器 `PONG{}` | 心跳只观察连接存活，不作用户活动。示例每两秒发送一次。 |
 | 宿主 `REVOKE{document?}` / `EXIT{}` → 编辑器 `REVOKED{document?}` | 立即阻断本次文档或全部文档访问，清除私有剪贴板、待接收字节与未确认操作，遮蔽并销毁对应窗口。普通关闭的保存确认不适用于撤权。 |
+
+### 超时、拒绝与互通测试
+
+宿主等待握手 15 秒，握手成功后每 2 秒发送心跳。双方超过 15 秒未收到对方心跳即断开。宿主从发送 `OPEN` 开始等待打开回执，XLSX 为 300 秒，其余格式为 90 秒。编辑器等待 `ACCESS_RESULT` 最多 3 秒，超时拒绝本次操作。发送完整保存请求后，编辑器等待 5 秒，未收到回执时只重传一次，再等待 22 秒。回执丢失、格式错误或无法匹配时将本次写入标记为未确认。
+
+| 保存拒绝码 | 处理 |
+| --- | --- |
+| `access-or-version` | 权限、基版或保存代次不符，停止本次写入 |
+| `empty-office` | 空内容只允许已登记且可写的 CSV |
+| `request-mismatch` | 摘要错误或同一请求号的参数或内容发生变化，拒绝写入 |
+| `save-failed` | 写入失败且能确认未提交，保留修改 |
+| `UNCONFIRMED` | 结果无法证明或历史回执已淘汰，停止自动保存并重新打开核对 |
+
+[合成样本](examples/protocol-v2.json)中 `valid` 的 `hex` 含完整帧，`meta` 为期望对象，`dataHex` 为二进制载荷。空 CSV 保存的 `committed` 与 `rejected` 是两个独立预期结果。`invalid` 的 `error` 表示错误类别。运行 `node --test examples/protocol-v2.test.cjs` 与 `cargo test --locked --manifest-path src-tauri/Cargo.toml public_` 分别核对示例宿主和编辑器。正式编辑器不加载测试文件。
 
 ### 锁定与自动保存
 

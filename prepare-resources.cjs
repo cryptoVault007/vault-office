@@ -4,6 +4,11 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const asar = require('@electron/asar');
+const sync = require('node:fs');
+const { openKernel, resourceManifest, websiteOnly } = require('./compact-kernel.cjs');
+const { verifyIdentity } = require('./kernel/build.cjs');
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const receiptFile = path.join(__dirname, 'out/kernel/prepared.json');
 
 const revision = 'f671d5a4409056db6bba1e93620d1cd9c0726181';
 // Select desktop UI assets from the pinned distribution. Document fonts, formula
@@ -30,10 +35,45 @@ const notices = {
   'docs/changelogs/2026-08-22-font-licensing.md': 'bdd44603a01ba22d19fc0fcefa29f4074df063d8109ad956c035f4eeb3b38684',
 };
 
-async function prepare(source) {
+function verifyPrepared(kernel, receipt) {
+  const archive = openKernel(kernel);
+  const bytes = archive.read('build-identity.json');
+  verifyIdentity(JSON.parse(bytes), receipt.public);
+  if (hash(bytes) !== receipt.identitySha256 || receipt.inputSha256 !== hash(sync.readFileSync(kernel)) ||
+      JSON.stringify(receipt.prepared) !== JSON.stringify(resourceManifest(archive))) throw Error('内核准备记录与归档不符');
+  const expected = Object.fromEntries(Object.entries(receipt.public).filter(([name]) => !excludeResource(name)));
+  Object.assign(expected, notices, { 'cryptovault-exclusions.json': hash(JSON.stringify(exclusions, null, 2) + '\n') });
+  if (Object.keys(expected).length !== Object.keys(receipt.prepared).length ||
+      Object.entries(expected).some(([name, digest]) => receipt.prepared[name] !== digest)) throw Error('裁剪前后资源不一致');
+  return receipt;
+}
+
+function checkPrepared(kernel) {
+  if (kernel !== path.join(__dirname, 'resources/office.asar') || sync.lstatSync(kernel).nlink !== 1) throw Error('必须使用本次构建的 office.asar');
+  return verifyPrepared(kernel, JSON.parse(sync.readFileSync(receiptFile)));
+}
+
+function checkCompact(kernel, receipt) {
+  const compact = resourceManifest(openKernel(kernel));
+  const expected = Object.fromEntries(Object.entries(receipt.prepared).filter(([name]) => !websiteOnly(name)));
+  if (JSON.stringify(compact) !== JSON.stringify(expected)) throw Error('内核压缩回读不一致');
+  const resourceManifestSha256 = hash(JSON.stringify(compact));
+  sync.writeFileSync(path.join(path.dirname(receiptFile), resourceManifestSha256 + '.json'), JSON.stringify(compact));
+  return { mode: 'source', identitySha256: receipt.identitySha256, inputSha256: receipt.inputSha256, resourceManifestSha256 };
+}
+
+async function prepare(source, fromSource) {
   source = await fs.realpath(source);
-  const identity = JSON.parse(await fs.readFile(path.join(source, 'build-identity.json'), 'utf8'));
+  const bytes = await fs.readFile(path.join(source, 'build-identity.json'));
+  const identity = JSON.parse(bytes);
   if (identity.revision !== revision) throw Error('上游资源版本不符');
+  let files;
+  if (fromSource) {
+    if (source !== path.join(__dirname, 'out/kernel/public')) throw Error('正式资源仅接受离线内核输出');
+    files = JSON.parse(await fs.readFile(path.join(source, '../public.json')));
+    verifyIdentity(identity, files);
+    if (files['build-identity.json'] !== hash(bytes)) throw Error('内核身份文件不符');
+  }
   for (const name of ['editor.html', 'NOTICE', 'LICENSE', 'sdkjs', 'web-apps/apps/pdfeditor/main/index.html']) {
     await fs.access(path.join(source, name));
   }
@@ -58,12 +98,20 @@ async function prepare(source) {
     await fs.writeFile(path.join(contents, 'cryptovault-exclusions.json'), JSON.stringify(exclusions, null, 2) + '\n');
     const archive = path.join(stage, 'office.asar');
     await asar.createPackage(contents, archive);
+    if (fromSource) {
+      const prepared = resourceManifest(openKernel(archive));
+      const receipt = verifyPrepared(archive, { public: files, prepared, identitySha256: hash(bytes),
+        inputSha256: hash(await fs.readFile(archive)) });
+      await fs.writeFile(receiptFile, JSON.stringify(receipt, null, 2));
+    }
     await fs.rename(archive, path.join(resources, 'office.asar'));
   } finally { await fs.rm(stage, { recursive: true, force: true }); }
 }
 
-module.exports = { exclusions, excludeResource };
+module.exports = { exclusions, excludeResource, checkPrepared, checkCompact };
 if (require.main === module) {
-  if (process.argv.length !== 3) throw Error('用法: node prepare-resources.cjs <公开层的 public 目录>');
-  prepare(process.argv[2]).catch(error => { console.error(error.message); process.exitCode = 1; });
+  if (process.argv.length !== 3) throw Error('用法: node prepare-resources.cjs <公开层的 public 目录或 --source-build>');
+  const fromSource = process.argv[2] === '--source-build';
+  prepare(fromSource ? path.join(__dirname, 'out/kernel/public') : process.argv[2], fromSource)
+    .catch(error => { console.error(error.message); process.exitCode = 1; });
 }

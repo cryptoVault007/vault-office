@@ -90,6 +90,24 @@ fn escape(s: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
 }
+
+fn managed_request(req: &Request<Vec<u8>>, validator: bool, readonly: bool, convert_pdf: bool) -> bool {
+    match req.headers().get("Origin") {
+        Some(origin) if origin == HOST => {}
+        #[cfg(not(windows))]
+        origin if origin.is_none_or(|value| value == "null") => {}
+        _ => return false,
+    }
+    match req.uri().path() {
+        "/native/info" | "/native/bytes" | "/native/editor-bytes" | "/native/state" => true,
+        "/native/pdf" => convert_pdf && readonly && !validator,
+        _ if convert_pdf => false,
+        "/native/validated" => validator,
+        "/native/save" | "/native/clipboard" => !validator && !readonly,
+        "/native/flush-result" | "/native/activity" | "/native/about" => !validator,
+        _ => false,
+    }
+}
 pub async fn serve(
     app: AppHandle,
     label: String,
@@ -102,8 +120,17 @@ pub async fn serve(
         return failure(400, "资源路径无效");
     };
     let path = decoded.as_ref();
-    if host && label.starts_with("about-") && path == "/about.html" && request.method() == "GET" {
-        let mut html=String::from("<!doctype html><meta charset=utf-8><title>关于 VaultOffice</title><h1>VaultOffice</h1><p>Tauri 2 · 离线编辑器</p>");
+    if host && label == "about-notices" && path == "/about.html" && request.method() == "GET" {
+        let mut html = format!(
+            "<!doctype html><meta charset=utf-8><title>关于 VaultOffice</title><h1>VaultOffice {}</h1>
+            <p>© 2026 VaultOffice contributors。自有代码按 AGPL-3.0-only 授权，可依照许可使用、修改和再分发，不提供担保。</p>
+            <p>本编辑器适配了 ranuts/document 和 ONLYOFFICE 编辑内核，包含离线编辑、受管文档及格式兼容修改。
+            ONLYOFFICE 组件版权归 Ascensio System SIA。上游项目未对本版本提供官方背书。</p>
+            <p>可复制源码仓库地址 <code>https://github.com/cryptoVault007/vault-office</code>。
+            本版本的源码取得方式和修改日期见随包资源目录的 SOURCE.md 与 CHANGES.md。</p>
+            <h2>内核与第三方声明</h2>",
+            env!("CARGO_PKG_VERSION")
+        );
         for name in NOTICES {
             match e.archive.read(&format!("/{name}")) {
                 Ok(bytes) => html.push_str(&format!(
@@ -125,20 +152,22 @@ pub async fn serve(
             #[cfg(not(target_os = "macos"))]
             { dir.join("resources") }
         });
-        if let Some(resources) = resources {
-            for name in ["LICENSE", "NOTICE", "CHANGES.md", "SOURCE.md", "THIRD-PARTY.md"] {
-                if let Ok(bytes) = std::fs::read(resources.join(name)) {
-                    html.push_str(&format!(
-                        "<details><summary>{}</summary><pre>{}</pre></details>",
-                        escape(name),
-                        escape(&String::from_utf8_lossy(&bytes))
-                    ));
-                }
+        html.push_str("<h2>VaultOffice 许可、源码和修改记录</h2>");
+        for name in ["SOURCE.md", "CHANGES.md", "LICENSE", "NOTICE", "THIRD-PARTY.md"] {
+            if let Some(bytes) = resources.as_ref().and_then(|dir| std::fs::read(dir.join(name)).ok()) {
+                html.push_str(&format!(
+                    "<details><summary>{}</summary><pre>{}</pre></details>",
+                    escape(name),
+                    escape(&String::from_utf8_lossy(&bytes))
+                ));
+            } else {
+                html.push_str(&format!("<p>缺少 {name}，请修复安装。</p>"));
             }
         }
         return Response::builder()
             .header("Content-Type", "text/html; charset=utf-8")
-            .header("Content-Security-Policy", "default-src 'none'")
+            .header("Cache-Control", "no-store")
+            .header("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             .body(html.into_bytes())
             .unwrap();
     }
@@ -151,6 +180,7 @@ pub async fn serve(
     };
     if host && path.starts_with("/native/") {
         if request.method() != "POST"
+            || (e.managed && (doc.local.is_some() || !managed_request(&request, doc.validator.is_some(), doc.readonly, doc.convert_pdf)))
             || request
                 .headers()
                 .get("X-Vault-Window")
@@ -164,7 +194,12 @@ pub async fn serve(
         } else {
             "application/json"
         };
-        return match native(&app, &doc, request).await {
+        let result = native(&app, &doc, request).await;
+        // The window can be revoked while a background converter prepares the response.
+        if e.managed && !e.doc(&label).is_ok_and(|current| Arc::ptr_eq(&doc, &current)) {
+            return failure(403, "窗口已关闭");
+        }
+        return match result {
             Ok(body) => Response::builder()
                 .header("Cache-Control", "no-store")
                 .header("Content-Type", content_type)
@@ -221,7 +256,7 @@ pub async fn serve(
                     // stream in any sandboxed frame, even with allow-modals.
                     html = html.replace(" sandbox=\"allow-scripts allow-same-origin\"", "");
                 }
-                html.replace("<script type=\"module\"", &format!("<script src=\"/bridge.js\" data-session=\"{}\"></script><script type=\"module\"",doc.key)).into_bytes()
+                html.replace("<script type=\"module\"", &format!("<script src=\"/bridge.js\" data-session=\"{}\" data-platform=\"{}\"></script><script type=\"module\"",doc.key,std::env::consts::OS)).into_bytes()
             },
             "/bridge.js"=>origins(include_str!("../../office/bridge.js")).into_bytes(),
             "/host.js"=>origins(include_str!("../../office/host.js")).into_bytes(),
@@ -411,7 +446,10 @@ pub async fn serve(
                 let pdf_print = if cfg!(target_os = "macos") && normal && path == "/editor.html" {
                     " data-pdf-print"
                 } else { "" };
-                injections.push_str(&format!("<script src=\"/vault-editor-controls.js\" data-mode=\"{}\" data-readonly=\"{}\"{pdf_print}></script>",if normal{"normal"}else{"managed"},doc.readonly));
+                let convert_pdf = if doc.convert_pdf && path == "/editor.html" {
+                    " data-convert-pdf=\"true\""
+                } else { "" };
+                injections.push_str(&format!("<script src=\"/vault-editor-controls.js\" data-mode=\"{}\" data-readonly=\"{}\"{pdf_print}{convert_pdf}></script>",if normal{"normal"}else{"managed"},doc.readonly));
                 if !normal {
                     injections.push_str(&format!(
                         "<script src=\"/vault-editor-clipboard.js\" data-readonly=\"{}\"></script>",
@@ -446,6 +484,16 @@ pub async fn serve(
     };
     Response::builder().header("Content-Type",mime_type).header("Cache-Control","no-store").header("Referrer-Policy","no-referrer")
         .header("Content-Security-Policy",policy).header("Permissions-Policy",format!("camera=(), microphone=(), display-capture=(), clipboard-read={clipboard}, clipboard-write={clipboard}")).body(content).unwrap()
+}
+
+fn verify_save_length(req: &Request<Vec<u8>>) -> Result<()> {
+    let expected = req.headers().get("X-Vault-Content-Length")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<usize>().ok());
+    if expected != Some(req.body().len()) {
+        return Err("保存数据长度校验失败，原文件已保留".into());
+    }
+    Ok(())
 }
 
 // Keep the SDK snapshot and its exact export together, including concurrent Save As.
@@ -547,7 +595,12 @@ async fn native(app: &AppHandle, doc: &Arc<Document>, req: Request<Vec<u8>>) -> 
             .and_then(|v| v.conversion.as_ref().map(|c| c.0.clone()));
         let recovery = local.as_ref().is_some_and(|v| v.recovery.is_some());
         let restored = local.as_ref().is_some_and(|v| v.restored);
-        return Ok(json!({"fileName":doc.name,"readonly":doc.readonly,"legacy":legacy,"recovery":recovery,"restored":restored,"watermark":doc.watermark,"appearance":*e.theme.lock().unwrap(),"mode":if normal{"normal"}else{"managed"}}).to_string().into_bytes());
+        return Ok(json!({"fileName":doc.name,"readonly":doc.readonly,"convertPdf":doc.convert_pdf,"legacy":legacy,"recovery":recovery,"restored":restored,"watermark":doc.watermark,"appearance":*e.theme.lock().unwrap(),"mode":if normal{"normal"}else{"managed"}}).to_string().into_bytes());
+    }
+    if path == "/native/pdf" && doc.convert_pdf && e.managed {
+        verify_save_length(&req)?;
+        crate::managed::pdf_result(&e, doc, req.into_body())?;
+        return Ok(b"true".to_vec());
     }
     if path == "/native/draft" && !e.managed && !doc.readonly && doc.validator.is_none() {
         let local = doc.local.as_ref().ok_or("只允许本地文件保存恢复草稿")?;
@@ -638,6 +691,7 @@ async fn native(app: &AppHandle, doc: &Arc<Document>, req: Request<Vec<u8>>) -> 
         if doc.readonly || doc.validator.is_some() {
             return Err("当前文档不能保存".into());
         }
+        verify_save_length(&req)?;
         {
             let mut s = doc.state.lock().unwrap();
             if s.writing || !s.open || s.uncertain {
@@ -655,6 +709,12 @@ async fn native(app: &AppHandle, doc: &Arc<Document>, req: Request<Vec<u8>>) -> 
     }
     let data: Value = serde_json::from_slice(req.body()).map_err(err)?;
     let result = match path {
+        "/native/state" if doc.convert_pdf => {
+            if data["failed"] == true {
+                e.send(json!({"type":"OPEN_FAILED","id":doc.id,"code":"PDF_FAILED"}))?;
+            }
+            Value::Null
+        }
         "/native/state" => {
             let generation = data["generation"].as_u64().ok_or("无效代次")?;
             let (opened, first) = {
@@ -688,8 +748,7 @@ async fn native(app: &AppHandle, doc: &Arc<Document>, req: Request<Vec<u8>>) -> 
                     e.send(if opened {
                         json!({"type":"CLOSED","document":doc.id,"reason":"interrupted"})
                     } else {
-                        json!({"type":"OPEN_FAILED","id":doc.id,"code":"OPEN_FAILED",
-                            "message":data["message"].as_str().filter(|m| m.chars().count() <= 256)})
+                        json!({"type":"OPEN_FAILED","id":doc.id,"code":"OPEN_FAILED"})
                     })?;
                     e.forget(app, doc);
                     e.exit_if_idle(app);
@@ -753,4 +812,56 @@ async fn native(app: &AppHandle, doc: &Arc<Document>, req: Request<Vec<u8>>) -> 
         _ => return Err("未知操作".into()),
     };
     Ok(result.to_string().into_bytes())
+}
+
+#[cfg(test)]
+mod save_tests {
+    use super::*;
+
+    #[test]
+    fn managed_routes_reject_other_origins_and_local_file_operations() {
+        let allowed = |origin: &str, path: &str, validator, readonly| {
+            let req = Request::post(path).header("Origin", origin).body(Vec::new()).unwrap();
+            managed_request(&req, validator, readonly, false)
+        };
+        for path in ["/native/draft", "/native/converted", "/native/presenter", "/native/new",
+                     "/native/save-as", "/native/print-pdf", "/native/open", "/native/unknown"] {
+            assert!(!allowed(HOST, path, false, false));
+        }
+        for path in ["/native/info", "/native/bytes", "/native/save", "/native/about"] {
+            assert!(!allowed(SDK, path, false, false));
+            assert!(allowed(HOST, path, false, false));
+        }
+        assert!(!allowed(HOST, "/native/save", false, true));
+        assert!(!allowed(HOST, "/native/clipboard", true, false));
+        assert!(!allowed(HOST, "/native/validated", false, true));
+        assert!(allowed(HOST, "/native/validated", true, true));
+        assert!(!allowed(HOST, "/native/pdf", false, true));
+        let req = |origin, path| Request::post(path).header("Origin", origin).body(Vec::new()).unwrap();
+        assert!(managed_request(&req(HOST, "/native/pdf"), false, true, true));
+        assert!(!managed_request(&req(SDK, "/native/pdf"), false, true, true));
+        for path in ["/native/save", "/native/about", "/native/clipboard", "/native/save-as"] {
+            assert!(!managed_request(&req(HOST, path), false, true, true));
+        }
+    }
+
+    #[test]
+    fn save_requires_the_declared_byte_length_including_for_empty_csv() {
+        for (header, bytes, ok) in [
+            (Some("3"), &b"abc"[..], true),
+            (Some("0"), &b""[..], true),
+            (Some("3"), &b""[..], false),
+            (Some("3"), &b"ab"[..], false),
+            (Some("0"), &b"abc"[..], false),
+            (Some("invalid"), &b""[..], false),
+            (None, &b""[..], false),
+        ] {
+            let mut request = Request::builder();
+            if let Some(length) = header {
+                request = request.header("X-Vault-Content-Length", length);
+            }
+            let request = request.body(bytes.to_vec()).unwrap();
+            assert_eq!(verify_save_length(&request).is_ok(), ok);
+        }
+    }
 }

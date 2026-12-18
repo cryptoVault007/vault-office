@@ -1,5 +1,6 @@
 'use strict';
 
+// JavaScript implementation for examples/managed-host.cjs. The editor uses src-tauri/src/wire.rs.
 const { constants } = require('node:buffer');
 const { createHash, randomUUID } = require('node:crypto');
 const limits = Object.freeze({ metadata: 64 * 1024, chunk: 256 * 1024, office: constants.MAX_LENGTH });
@@ -10,6 +11,7 @@ const isCsv = name => typeof name === 'string' && name.toLowerCase().endsWith('.
 // Protocol v2 uses two inherited byte streams. Pipe reads may split or join frames.
 function attach(peer, onFrame, onDisconnect) {
   const input = peer.stdout, output = peer.stdin;
+  const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   let queued = Buffer.alloc(0), ended = false;
   function stop(error) {
     if (ended) return;
@@ -27,7 +29,7 @@ function attach(peer, onFrame, onDisconnect) {
         if (!validLength(header, limits.metadata) || size > limits.chunk) throw Error('invalid frame length');
         const start = offset + 8, end = start + header + size;
         if (end > queued.length) break;
-        const meta = JSON.parse(queued.toString('utf8', start, start + header));
+        const meta = JSON.parse(utf8.decode(queued.subarray(start, start + header)));
         if (!meta || !validId(meta.type) || (size && !['CHUNK', 'HOST_ICON'].includes(meta.type))) throw Error('invalid frame type');
         Promise.resolve(onFrame({ meta, bytes: queued.subarray(start + header, end) })).catch(stop);
         offset = end;

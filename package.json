@@ -12,6 +12,7 @@
     "yauzl": "2.10.0"
   },
   "devDependencies": {
-    "@electron/asar": "3.4.1"
+    "@electron/asar": "3.4.1",
+    "tar-stream": "3.3.0"
   }
 }

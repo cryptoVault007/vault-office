@@ -1,0 +1,35 @@
+{
+  "document": {
+    "repository": "https://github.com/ranuts/document",
+    "commit": "f671d5a4409056db6bba1e93620d1cd9c0726181",
+    "archiveSha256": "be3c17ce2df506d92708d9d22a8b5e70b3a611aa6c51d3e2dd1256ac6066eb1a"
+  },
+  "sdkjs": {
+    "repository": "https://github.com/ONLYOFFICE/sdkjs",
+    "commit": "679a6d70ccb5487924f034cea089ff30daeeb7fd",
+    "archiveSha256": "fbc648d47049c621c14a58c22f02b29d5f4fd52bc1383906b8e10972a68db28a"
+  },
+  "web-apps": {
+    "repository": "https://github.com/ONLYOFFICE/web-apps",
+    "commit": "3d7f2370c2a1043d4e7839f5942f096c491923ef",
+    "archiveSha256": "2ea663142f28f13e4becfd807362b83eae19e7351fd1d70260af73c7a463af72"
+  },
+  "x2t": {
+    "repository": "https://github.com/cryptpad/onlyoffice-x2t-wasm",
+    "commit": "17bd0351dd86be42e98382086938e18969a4e7ab",
+    "coreTree": "e377e44a85db06dcf1ef027740c57137ea581844",
+    "archiveSha256": "7ac27047c90d764e342d2271a3f33c8305f220aa5b6be4a5d90360c2f10a3cbe"
+  },
+  "build_tools": {
+    "repository": "https://github.com/ONLYOFFICE/build_tools",
+    "tag": "v9.3.0.140",
+    "commit": "849d78fea08ff3bf1329e7a7f31def02f30d0918",
+    "archiveSha256": "0d24b2bb1a39db5971b6c3643e79b72c2bae15cdeea44b4d888aa77a5059f34d"
+  },
+  "emsdk": {
+    "repository": "https://github.com/emscripten-core/emsdk",
+    "tag": "4.0.11",
+    "commit": "d49219d03a41cd12f95a33ba84273c20d41fd350",
+    "archiveSha256": "dd4ade42e07560abed1bafe14e3bf5a9c2d5679bf1eacb4f4b408ee9c4795364"
+  }
+}

@@ -1,10 +1,11 @@
 // Served only in the trusted top document. Its per-window credential never enters the SDK frame.
 (() => {
   if (window !== window.top) return;
-  const key = document.currentScript.dataset.session;
+  const { session: key, platform } = document.currentScript.dataset;
   document.currentScript.removeAttribute('data-session');
-  async function call(name, data, binary = false) {
+  async function call(name, data, binary = false, contentLength) {
     const headers = { 'X-Vault-Window': key, 'Content-Type': binary ? 'application/octet-stream' : 'application/json' };
+    if (contentLength !== undefined) headers['X-Vault-Content-Length'] = String(contentLength);
     const response = await fetch('/native/' + name, { method: 'POST', headers, cache: 'no-store',
       body: binary ? data : JSON.stringify(data ?? null) });
     if (!response.ok) throw Error(await response.text());
@@ -77,9 +78,17 @@
       } else doc.bytes = new Uint8Array(buffer);
       return doc;
     },
-    save: (bytes, generation, properties) => call('save?generation=' + generation, pack(bytes, properties), true),
+    async save(bytes, generation, properties) {
+      const packed = pack(bytes, properties);
+      const isBlob = packed instanceof Blob;
+      const length = isBlob ? packed.size : packed.byteLength;
+      // WKWebView can drop a Blob body when posting to a custom URL scheme.
+      const body = platform === 'macos' && isBlob ? await packed.arrayBuffer() : packed;
+      return call('save?generation=' + generation, body, true, length);
+    },
     draft: (bytes, properties) => call('draft', pack(bytes, properties), true),
     converted: bytes => call('converted', bytes, true),
+    pdf: bytes => call('pdf', bytes, true, bytes.byteLength),
     printPdf: bytes => call('print-pdf', bytes, true),
     saveAs: async (bytes, ext, properties) => (await call('save-as?ext=' + encodeURIComponent(ext), pack(bytes, properties), true)).json(),
     clipboard: async (operation, data) => (await call('clipboard', {operation, data})).json(),

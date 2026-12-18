@@ -1,0 +1,60 @@
+ARG TOOLCHAIN
+FROM $TOOLCHAIN AS inputs
+SHELL ["/bin/bash", "-e", "-o", "pipefail", "-c"]
+WORKDIR /
+COPY upstream/*.tar.gz /archives/
+COPY dependencies/x2t-sources.tar.gz /archives/
+RUN for name in document sdkjs web-apps x2t build_tools emsdk; do \
+      mkdir -p /src/$name; tar -xzf /archives/$name.tar.gz --strip-components=1 -C /src/$name; done \
+ && mkdir /deps && tar -xzf /archives/x2t-sources.tar.gz -C /deps \
+ && test -z "$(find /deps -type f \( -name '*.a' -o -name '*.o' -o -name '*.wasm' \) -print -quit)" \
+ && test -s /src/x2t/core/LICENSE.txt && test -s /src/x2t/core/X2tConverter/src/main.cpp \
+ && test -s /src/sdkjs/build/npm-shrinkwrap.json && test -s /src/web-apps/build/package-lock.json \
+ && test -s /src/document/pnpm-lock.yaml && test -s /src/document/bin/build.sh \
+ && test -s /src/build_tools/configure.py && test -s /src/emsdk/emsdk.py
+
+FROM $TOOLCHAIN AS base
+SHELL ["/bin/bash", "-e", "-o", "pipefail", "-c"]
+WORKDIR /
+COPY --from=inputs /src/emsdk /emsdk
+COPY --from=inputs /src/x2t/embuild.sh /bin/embuild.sh
+ENV QT_SELECT=qt6
+RUN chmod +x /bin/embuild.sh && . /emsdk/emsdk_env.sh && emcc --version | grep -F '4.0.11' && qmake -v | grep 'Qt version 6'
+
+FROM base AS thirdparty
+COPY --from=inputs /deps/repos /repos
+COPY --from=inputs /src/build_tools /build_tools
+COPY --from=inputs /src/x2t/core/Common/3dParty /core/Common/3dParty
+ENV GIT_ALLOW_PROTOCOL=file
+RUN git config --system url.file:///repos/github.com/.insteadOf https://github.com/ \
+ && git config --system url.file:///repos/bitbucket.org/.insteadOf https://bitbucket.org/ \
+ && (cd /build_tools && python configure.py) \
+ && cd /core/Common/3dParty \
+ && for module in md apple html; do (cd "$module" && python fetch.py); done \
+ && for module in harfbuzz brotli; do (cd "$module" && python make.py); done \
+ && (cd /build_tools/scripts/core_common/modules && python -c 'import heif,config,hyphen; config.parse(); heif.make(); hyphen.make()') \
+ && mkdir -p icu/icu && git -C /repos/github.com/unicode-org/icu.git archive HEAD:icu4c | tar -x -C icu/icu \
+ && test -s icu/icu/source/common/udata.cpp && test -s hyphen/hyphen/hyphen.h
+RUN sed -i 's/b->yy_is_interactive = file ? (isatty( fileno(file) ) > 0) : 0;/b->yy_is_interactive = 0;/' /core/Common/3dParty/html/katana-parser/src/katana.lex.c
+
+# X2T_BUILD
+
+FROM base AS editors
+ARG BUILD_REVISION
+ENV PRODUCT_VERSION=9.3.0.133 BUILD_NUMBER=1 npm_config_offline=true
+COPY --from=inputs /src /src
+COPY --from=inputs /deps/repos /repos
+COPY --from=thirdparty /etc/gitconfig /etc/gitconfig
+ENV GIT_ALLOW_PROTOCOL=file
+COPY --from=thirdparty /core/Common/3dParty /src/x2t/core/Common/3dParty
+COPY --from=openssl /core/Common/3dParty/openssl/openssl /src/x2t/core/Common/3dParty/openssl/openssl
+COPY --from=inputs /deps/boost /src/boost
+COPY --from=build /core/build/bin/linux_64/x2t.js /converter/
+COPY --from=build /core/build/bin/linux_64/x2t.wasm.br /converter/
+COPY dependencies/js-cache.tar.gz /cache/
+COPY patches/compile.sh patches/editor.patch /scripts/
+WORKDIR /src
+RUN tar -xzf /cache/js-cache.tar.gz -C /cache && bash /scripts/compile.sh
+
+FROM scratch AS output
+COPY --from=editors /src/document/dist /

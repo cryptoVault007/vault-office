@@ -1,0 +1,17 @@
+github.com/mity/md4c.git 481fbfbdf72daab2912380d62bb5f2187d438408
+github.com/google/gumbo-parser.git aa91b27b02c0c80c482e24348a457ed7c3c088e0
+github.com/jasenhuang/katana-parser.git be6df458d4540eee375c513958dcb862a391cdd1
+github.com/g-truc/glm.git 33b4a621a697a305bc3a7610d290677b96beb181
+github.com/kohei-us/mdds.git 0783158939c6ce4b0b1b89e345ab983ccb0f0ad0
+github.com/Distrotech/librevenge.git becd044b519ab83893ad6398e3cbb499a7f0aaf4
+github.com/Distrotech/libodfgen.git 8ef8c171ebe3c5daebdce80ee422cf7bb96aa3bc
+github.com/LibreOffice/libetonyek.git cb396b4a9453a457469b62a740d8fb933c9442c3
+github.com/harfbuzz/harfbuzz.git 894a1f72ee93a1fd8dc1d9218cb3fd8f048be29a
+github.com/google/brotli.git a47d7475063eb223c87632eed806c0070e70da29
+github.com/hunspell/hunspell.git 8a2fdfe5a6bb1cbafc04b0c8486abcefd17ad903
+github.com/hunspell/hyphen c281a3334362f78a1a6a85561807a63856afa1ae
+github.com/openssl/openssl.git 36eadf1f84daa965041cce410b4ff32cbda4ef08 OpenSSL_1_1_1f
+github.com/strukturag/libde265.git 7ba65889d3d6d8a0d99b5360b028243ba843be3a v1.0.16
+github.com/strukturag/libheif.git bf35e9eb25af8f2b7917996ad9ba849d922f8d15 v1.18.2
+bitbucket.org/multicoreware/x265_git.git 32e25ffcf810c5fe284901859b369270824c4596 Release_4.1
+github.com/unicode-org/icu.git 2d029329c82c7792b985024b2bdab5fc7278fbc8 release-74-2

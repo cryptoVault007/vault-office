@@ -82,10 +82,10 @@ pub fn show(app: &AppHandle, doc: &Arc<Document>) -> Result<()> {
 pub fn show_registered(app: &AppHandle, doc: &Arc<Document>) -> Result<()> {
     let e = app.state::<Engine>();
     e.doc(&doc.label)?;
-    let validation = doc.validator.is_some();
-    let local = !e.managed && !validation && doc.local.is_some();
+    let hidden = doc.validator.is_some() || doc.convert_pdf;
+    let local = !e.managed && !hidden && doc.local.is_some();
     let download_doc = doc.clone();
-    let local_clipboard = doc.local.is_some() && !doc.readonly;
+    let local_clipboard = local && !doc.readonly;
     let mut builder = WebviewWindowBuilder::new(app, &doc.label, pages::host_url("host.html"))
         .title(if doc.local.is_some() {
             &doc.name
@@ -94,8 +94,8 @@ pub fn show_registered(app: &AppHandle, doc: &Arc<Document>) -> Result<()> {
         })
         .inner_size(1180., 820.)
         .visible(false)
-        .focused(!validation)
-        .skip_taskbar(validation)
+        .focused(!hidden)
+        .skip_taskbar(hidden)
         .incognito(true)
         .use_https_scheme(true)
         .devtools(false)
@@ -223,7 +223,7 @@ pub fn show_registered(app: &AppHandle, doc: &Arc<Document>) -> Result<()> {
     win.on_window_event(move |event| match event {
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
-            if d.validator.is_none() {
+            if !hidden {
                 let app = a.clone();
                 let d = d.clone();
                 tauri::async_runtime::spawn(async move {
@@ -231,7 +231,7 @@ pub fn show_registered(app: &AppHandle, doc: &Arc<Document>) -> Result<()> {
                 });
             }
         }
-        WindowEvent::Focused(f) => managed::focus(a.clone(), d.clone(), *f),
+        WindowEvent::Focused(f) if !hidden => managed::focus(a.clone(), d.clone(), *f),
         WindowEvent::Destroyed => {
             let e = a.state::<Engine>();
             if e.doc(&d.label).is_ok() {
@@ -250,7 +250,7 @@ pub fn show_registered(app: &AppHandle, doc: &Arc<Document>) -> Result<()> {
     if e.managed {
         crate::windows::watch(&win, doc.clone())?;
     }
-    if !validation {
+    if !hidden {
         win.show().map_err(err)?;
         win.set_focus().map_err(err)?;
     }
@@ -402,10 +402,15 @@ pub fn show_about(app: &AppHandle) -> tauri::Result<()> {
         return window.set_focus();
     }
     let builder = WebviewWindowBuilder::new(app, "about-notices", pages::host_url("about.html"))
-        .title("关于 VaultOffice")
+        .title(format!("关于 VaultOffice {} 与开源许可", env!("CARGO_PKG_VERSION")))
         .use_https_scheme(true)
         .inner_size(760., 600.)
+        .incognito(true)
         .devtools(false)
+        .on_download(|_, _| false)
+        .on_permission_request(|_, _| PermissionResponse::Deny)
+        .on_navigation(|url| url.as_str() == format!("{}/about.html", pages::HOST)
+            || url.as_str() == "vault-host://localhost/about.html")
         .on_new_window(|_, _| NewWindowResponse::Deny);
     #[cfg(any(windows, target_os = "linux"))]
     let builder = builder.data_directory(app.state::<Engine>().profile.join("about-notices"));

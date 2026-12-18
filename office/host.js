@@ -26,7 +26,7 @@ window.vaultDocument.onBlocked(showNotice);
 
 const pending = new Map();
 const probe = crypto.randomUUID();
-let opening = false;
+let opening = false, convertPdf = false;
 let fileName, readonly = true, opened = false, dirty = false, saving, copying, changes = 0;
 let savedCsvOperations = [];
 let recovery = false, draftTimer, drafting, firstChange;
@@ -43,9 +43,20 @@ function showOpenProblem(message) {
   status.className = 'open-problem';
   report(true);
 }
-function finishOpen() {
+async function finishOpen() {
   if (!accepted || !rendered || opened) return;
   clearTimeout(renderTimer);
+  if (convertPdf) {
+    // This one-shot window returns bytes instead of opening an editing session.
+    if (!openId || openProblem) return;
+    openId = null;
+    try {
+      const { buffer } = await request('vault:convert-pdf', 'vault:pdf', {});
+      if (!(buffer instanceof ArrayBuffer) || !buffer.byteLength) throw Error('PDF 转换结果无效');
+      await window.vaultDocument.pdf(buffer);
+    } catch (error) { showOpenProblem(error.message || 'PDF 转换失败'); }
+    return;
+  }
   opened = true;
   status.className = '';
   status.textContent = '';
@@ -80,6 +91,10 @@ window.addEventListener('message', async event => {
     try {
       status.textContent = '正在读取文档…';
       let doc = await window.vaultDocument.read(true);
+      convertPdf = doc.convertPdf === true;
+      if (convertPdf && (doc.mode !== 'managed' || !doc.readonly || !/\.(docx|xlsx|pptx)$/i.test(doc.fileName))) {
+        throw Error('无法转换此文档');
+      }
       if (doc.mode === 'normal' && doc.legacy) {
         status.textContent = '正在转换为无宏副本…';
         const result = await request('vault:import', 'vault:converted', {ext: doc.legacy, buffer: doc.bytes.buffer});
